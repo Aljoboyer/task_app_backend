@@ -1,0 +1,69 @@
+from django.shortcuts import render
+from . models import User
+from . serializers import UserSerializer
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.response import Response
+from rest_framework_simplejwt.tokens import RefreshToken
+from django.core.exceptions import ObjectDoesNotExist
+from rest_framework import status
+from django.contrib.auth.hashers import check_password
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from django.shortcuts import get_object_or_404
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def Create_User(request):
+    serializer = UserSerializer(data=request.data)
+
+    if serializer.is_valid():
+        userData = serializer.save()
+        print('userdata', userData)
+
+       #Generate JWT token for the newly created user
+        refresh = RefreshToken.for_user(userData)
+        access_token = str(refresh.access_token)
+
+        return Response({
+            'msg': 'User created successfully',
+            'user': serializer.data,
+            'refresh': str(refresh),
+            'access': access_token,
+        }, status=201)
+    
+    return Response(serializer.errors)
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def Login(request):
+    requestData = request.data
+    emaildata = requestData.get("email")
+    password = requestData.get("hashed_password")
+   
+    try:
+        # Find the user by email
+        existsUser = User.objects.get(email=emaildata)
+        
+        # Check if the provided password matches the hashed password
+        if check_password(password, existsUser.password):
+            # Password is correct, serialize the user data
+            serializer = UserSerializer(existsUser, fields=['id', 'username', 'email'])
+
+            #Generate JWT token for the newly created user
+            refresh = RefreshToken.for_user(existsUser)
+            access_token = str(refresh.access_token)
+            
+            return Response({
+                'msg': 'Login successful',
+                'data': serializer.data,
+                'access_token': access_token
+            }, status=status.HTTP_200_OK)
+        else:
+            # Password is incorrect
+            return Response({
+                'error': 'Invalid password'
+            }, status=status.HTTP_401_UNAUTHORIZED)
+    
+    except ObjectDoesNotExist:
+        return Response({
+                'error': 'User With this email does not exists'
+            }, status=status.HTTP_401_UNAUTHORIZED)
